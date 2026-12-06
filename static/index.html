@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wanderlust - Complete Travel Booking System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased font-sans">
+<div id="root"></div>
+
+<script type="text/babel">
+  const { useState, useEffect } = React;
+
+  function App() {
+    const [activeTab, setActiveTab] = useState('flights');
+    const [user, setUser] = useState(() => {
+      try { return JSON.parse(localStorage.getItem('travel_user')); } catch { return null; }
+    });
+    const [token, setToken] = useState(() => localStorage.getItem('travel_token') || '');
+    const [authModal, setAuthModal] = useState(false);
+    const [authMode, setAuthMode] = useState('login');
+    const [authEmail, setAuthEmail] = useState('');
+    const [authPassword, setAuthPassword] = useState('');
+    const [authName, setAuthName] = useState('');
+    const [authPhone, setAuthPhone] = useState('');
+    const [toast, setToast] = useState('');
+
+    const [flights, setFlights] = useState([]);
+    const [flightOrigin, setFlightOrigin] = useState('');
+    const [flightDest, setFlightDest] = useState('');
+    const [selectedFlight, setSelectedFlight] = useState(null);
+    const [flightPassengers, setFlightPassengers] = useState(1);
+    const [flightTravelDate, setFlightTravelDate] = useState('2026-12-20');
+
+    const [hotels, setHotels] = useState([]);
+    const [hotelCity, setHotelCity] = useState('');
+    const [selectedHotel, setSelectedHotel] = useState(null);
+    const [hotelRooms, setHotelRooms] = useState(1);
+    const [hotelCheckIn, setHotelCheckIn] = useState('2026-12-22');
+
+    const [myBookings, setMyBookings] = useState([]);
+    const [adminStats, setAdminStats] = useState(null);
+    const [allBookings, setAllBookings] = useState([]);
+    const [newFlightForm, setNewFlightForm] = useState({
+      flightNumber: '', airline: '', origin: '', destination: '', departureTime: '10:00 AM', arrivalTime: '02:00 PM', price: 350, availableSeats: 100
+    });
+    const [newHotelForm, setNewHotelForm] = useState({
+      name: '', city: '', address: '', rating: 4.8, pricePerNight: 200, availableRooms: 30, imageUrl: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600'
+    });
+
+    const showToast = (msg) => {
+      setToast(msg);
+      setTimeout(() => setToast(''), 4000);
+    };
+
+    const authHeaders = () => ({
+      'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    });
+
+    const fetchFlights = (orig = '', dest = '') => {
+      const query = new URLSearchParams();
+      if (orig) query.append('origin', orig);
+      if (dest) query.append('destination', dest);
+      fetch(`/api/flights/search?${query.toString()}`)
+              .then(r => r.json())
+              .then(d => { if(d.success) setFlights(d.data); });
+    };
+
+    const fetchHotels = (city = '') => {
+      const query = city ? `?city=${encodeURIComponent(city)}` : '';
+      fetch(`/api/hotels/search${query}`)
+              .then(r => r.json())
+              .then(d => { if(d.success) setHotels(d.data); });
+    };
+
+    const fetchMyBookings = () => {
+      if (!token) return;
+      fetch('/api/bookings/my', { headers: authHeaders() })
+              .then(r => r.json())
+              .then(d => { if(d.success) setMyBookings(d.data); });
+    };
+
+    const fetchAdminData = () => {
+      if (!token) return;
+      fetch('/api/admin/stats', { headers: authHeaders() })
+              .then(r => r.json())
+              .then(d => { if(d.success) setAdminStats(d.data); });
+      fetch('/api/admin/bookings', { headers: authHeaders() })
+              .then(r => r.json())
+              .then(d => { if(d.success) setAllBookings(d.data); });
+    };
+
+    useEffect(() => {
+      fetchFlights();
+      fetchHotels();
+    }, []);
+
+    useEffect(() => {
+      if (token) {
+        fetchMyBookings();
+        if (user?.role === 'ROLE_ADMIN') fetchAdminData();
+      }
+    }, [token, user]);
+
+    const handleAuth = (e) => {
+      e.preventDefault();
+      const url = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const payload = authMode === 'login'
+              ? { email: authEmail, password: authPassword }
+              : { name: authName, email: authEmail, password: authPassword, phone: authPhone };
+
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  setToken(d.data.token);
+                  setUser(d.data);
+                  localStorage.setItem('travel_token', d.data.token);
+                  localStorage.setItem('travel_user', JSON.stringify(d.data));
+                  setAuthModal(false);
+                  showToast(`Welcome back, ${d.data.name}!`);
+                } else {
+                  showToast('Error: ' + d.message);
+                }
+              })
+              .catch(() => showToast('Authentication failed'));
+    };
+
+    const logout = () => {
+      setToken('');
+      setUser(null);
+      localStorage.removeItem('travel_token');
+      localStorage.removeItem('travel_user');
+      setMyBookings([]);
+      setActiveTab('flights');
+      showToast('Logged out');
+    };
+
+    const quickLogin = (email, pass) => {
+      fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: pass })
+      })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  setToken(d.data.token);
+                  setUser(d.data);
+                  localStorage.setItem('travel_token', d.data.token);
+                  localStorage.setItem('travel_user', JSON.stringify(d.data));
+                  setAuthModal(false);
+                  showToast(`Logged in as ${d.data.name} (${d.data.role})`);
+                }
+              });
+    };
+
+    const bookFlight = () => {
+      if (!token) {
+        setAuthModal(true);
+        showToast('Please sign in to book your flight');
+        return;
+      }
+      fetch('/api/bookings', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          bookingType: 'FLIGHT',
+          referenceId: selectedFlight.id,
+          travelDate: flightTravelDate,
+          quantity: parseInt(flightPassengers)
+        })
+      })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  showToast('Flight booked successfully! Ref: #' + d.data.id.substring(0,8));
+                  setSelectedFlight(null);
+                  fetchFlights(flightOrigin, flightDest);
+                  fetchMyBookings();
+                  setActiveTab('bookings');
+                } else {
+                  showToast('Booking failed: ' + d.message);
+                }
+              });
+    };
+
+    const bookHotel = () => {
+      if (!token) {
+        setAuthModal(true);
+        showToast('Please sign in to reserve your hotel');
+        return;
+      }
+      fetch('/api/bookings', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          bookingType: 'HOTEL',
+          referenceId: selectedHotel.id,
+          travelDate: hotelCheckIn,
+          quantity: parseInt(hotelRooms)
+        })
+      })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  showToast('Hotel reserved successfully! Ref: #' + d.data.id.substring(0,8));
+                  setSelectedHotel(null);
+                  fetchHotels(hotelCity);
+                  fetchMyBookings();
+                  setActiveTab('bookings');
+                } else {
+                  showToast('Reservation failed: ' + d.message);
+                }
+              });
+    };
+
+    const cancelBooking = (id) => {
+      if (!confirm('Cancel this booking?')) return;
+      fetch(`/api/bookings/${id}/cancel`, { method: 'POST', headers: authHeaders() })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  showToast('Booking cancelled');
+                  fetchMyBookings();
+                  fetchFlights(flightOrigin, flightDest);
+                  fetchHotels(hotelCity);
+                  if (user?.role === 'ROLE_ADMIN') fetchAdminData();
+                } else {
+                  showToast('Error: ' + d.message);
+                }
+              });
+    };
+
+    const handleCreateFlight = (e) => {
+      e.preventDefault();
+      fetch('/api/admin/flights', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(newFlightForm)
+      })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  showToast('Flight created!');
+                  fetchFlights();
+                  fetchAdminData();
+                  setNewFlightForm({ flightNumber: '', airline: '', origin: '', destination: '', departureTime: '10:00 AM', arrivalTime: '02:00 PM', price: 350, availableSeats: 100 });
+                }
+              });
+    };
+
+    const handleCreateHotel = (e) => {
+      e.preventDefault();
+      fetch('/api/admin/hotels', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          ...newHotelForm,
+          roomTypes: ['Deluxe Suite', 'Executive'],
+          amenities: ['Free WiFi', 'Swimming Pool', 'Spa']
+        })
+      })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  showToast('Hotel registered!');
+                  fetchHotels();
+                  fetchAdminData();
+                  setNewHotelForm({ name: '', city: '', address: '', rating: 4.8, pricePerNight: 200, availableRooms: 30, imageUrl: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600' });
+                }
+              });
+    };
+
+    const handleUpdateBookingStatus = (id, status) => {
+      fetch(`/api/admin/bookings/${id}/status?status=${status}`, { method: 'PATCH', headers: authHeaders() })
+              .then(r => r.json())
+              .then(d => {
+                if (d.success) {
+                  showToast(`Status updated to ${status}`);
+                  fetchAdminData();
+                }
+              });
+    };
+
+    return (
+            <div className="min-h-screen flex flex-col">
+              {toast && (
+                      <div className="fixed top-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3">
+                        <i className="fas fa-info-circle text-yellow-400"></i>
+                        <span className="text-sm font-medium">{toast}</span>
+                      </div>
+              )}
+
+              <header className="bg-gradient-to-r from-blue-700 via-indigo-700 to-indigo-900 text-white shadow-lg sticky top-0 z-40">
+                <div className="max-w-7xl mx-auto px-4 h-16 flex justify-between items-center">
+                  <div className="flex items-center space-x-3 cursor-pointer" onClick={() => setActiveTab('flights')}>
+                    <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl">✈️</div>
+                    <div>
+                      <span className="text-xl font-bold">Wanderlust</span>
+                      <span className="text-xs text-blue-200 block -mt-1">Travel & Booking Platform</span>
+                    </div>
+                  </div>
+
+                  <nav className="hidden md:flex space-x-2">
+                    <button onClick={() => setActiveTab('flights')} className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${activeTab === 'flights' ? 'bg-white text-blue-800 shadow' : 'text-blue-100 hover:bg-white/10'}`}>
+                      <i className="fas fa-plane mr-2"></i>Flights
+                    </button>
+                    <button onClick={() => setActiveTab('hotels')} className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${activeTab === 'hotels' ? 'bg-white text-blue-800 shadow' : 'text-blue-100 hover:bg-white/10'}`}>
+                      <i className="fas fa-hotel mr-2"></i>Hotels
+                    </button>
+                    {user && (
+                            <button onClick={() => { setActiveTab('bookings'); fetchMyBookings(); }} className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${activeTab === 'bookings' ? 'bg-white text-blue-800 shadow' : 'text-blue-100 hover:bg-white/10'}`}>
+                              <i className="fas fa-ticket-alt mr-2"></i>My Bookings ({myBookings.length})
+                            </button>
+                    )}
+                    {user?.role === 'ROLE_ADMIN' && (
+                            <button onClick={() => { setActiveTab('admin'); fetchAdminData(); }} className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${activeTab === 'admin' ? 'bg-white text-blue-800 shadow' : 'text-amber-200 hover:bg-white/10'}`}>
+                              <i className="fas fa-shield-alt mr-2"></i>Admin Console
+                            </button>
+                    )}
+                  </nav>
+
+                  <div className="flex items-center space-x-3">
+                    {user ? (
+                            <div className="flex items-center space-x-3 bg-white/10 px-3 py-1.5 rounded-xl border border-white/20">
+                              <div className="text-right text-xs">
+                                <span className="font-bold block">{user.name}</span>
+                                <span className="text-blue-200 text-[10px]">{user.role === 'ROLE_ADMIN' ? 'Admin' : 'User'}</span>
+                              </div>
+                              <button onClick={logout} className="w-7 h-7 bg-red-500 hover:bg-red-600 rounded text-xs text-white">
+                                <i className="fas fa-sign-out-alt"></i>
+                              </button>
+                            </div>
+                    ) : (
+                            <button onClick={() => { setAuthMode('login'); setAuthModal(true); }} className="bg-white text-blue-800 px-4 py-2 rounded-lg text-sm font-bold shadow hover:bg-blue-50 transition">
+                              Sign In
+                            </button>
+                    )}
+                  </div>
+                </div>
+              </header>
+
+              <div className="bg-slate-800 text-slate-300 py-1.5 px-4 text-xs flex justify-between items-center shadow-inner">
+                <span>⚡ Quick 1-Click Test Credentials:</span>
+                <div className="space-x-2">
+                  <button onClick={() => quickLogin('john@travel.com', 'user123')} className="bg-slate-700 hover:bg-slate-600 text-white px-2.5 py-1 rounded text-xs border border-slate-600">
+                    👤 User (john@travel.com)
+                  </button>
+                  <button onClick={() => quickLogin('admin@travel.com', 'admin123')} className="bg-indigo-700 hover:bg-indigo-600 text-white px-2.5 py-1 rounded text-xs border border-indigo-500">
+                    🛡️ Admin (admin@travel.com)
+                  </button>
+                </div>
+              </div>
+
+              <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-8">
+                {activeTab === 'flights' && (
+                        <div>
+                          <div className="bg-white rounded-2xl shadow-md p-6 mb-8 border border-slate-200">
+                            <h2 className="text-2xl font-bold text-slate-900 mb-1">Flight Search & Reservations</h2>
+                            <p className="text-slate-500 text-sm mb-5">Book domestic & international airline tickets.</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                              <input type="text" placeholder="From (e.g. New York, Mumbai)" value={flightOrigin} onChange={(e) => setFlightOrigin(e.target.value)} className="border p-2.5 rounded-lg text-sm" />
+                              <input type="text" placeholder="To (e.g. London, Dubai)" value={flightDest} onChange={(e) => setFlightDest(e.target.value)} className="border p-2.5 rounded-lg text-sm" />
+                              <div className="flex space-x-2">
+                                <button onClick={() => fetchFlights(flightOrigin, flightDest)} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-lg text-sm shadow transition">
+                                  <i className="fas fa-search mr-2"></i>Search
+                                </button>
+                                <button onClick={() => { setFlightOrigin(''); setFlightDest(''); fetchFlights('',''); }} className="bg-slate-200 px-4 rounded-lg text-sm text-slate-700">Reset</button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            {flights.map(f => (
+                                    <div key={f.id} className="bg-white rounded-2xl shadow border border-slate-200 p-5 flex flex-col justify-between">
+                                      <div>
+                                        <div className="flex justify-between items-start">
+                                          <div>
+                                            <span className="text-xs font-bold text-blue-600 uppercase">{f.airline}</span>
+                                            <h3 className="text-lg font-bold text-slate-900">{f.flightNumber}</h3>
+                                          </div>
+                                          <span className="bg-emerald-100 text-emerald-800 text-xs px-2.5 py-0.5 rounded-full font-bold">{f.availableSeats} seats</span>
+                                        </div>
+                                        <div className="my-4 bg-slate-50 p-3 rounded-xl flex justify-between items-center text-sm">
+                                          <div><div className="font-bold">{f.origin}</div><div className="text-xs text-slate-500">{f.departureTime}</div></div>
+                                          <i className="fas fa-arrow-right text-blue-500"></i>
+                                          <div className="text-right"><div className="font-bold">{f.destination}</div><div className="text-xs text-slate-500">{f.arrivalTime}</div></div>
+                                        </div>
+                                      </div>
+                                      <div className="pt-3 border-t flex justify-between items-center">
+                                        <span className="text-2xl font-black text-slate-900">${f.price}</span>
+                                        <button onClick={() => setSelectedFlight(f)} className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-lg text-sm shadow transition">
+                                          Book Flight
+                                        </button>
+                                      </div>
+                                    </div>
+                            ))}
+                          </div>
+                        </div>
+                )}
+
+                {activeTab === 'hotels' && (
+                        <div>
+                          <div className="bg-white rounded-2xl shadow-md p-6 mb-8 border border-slate-200">
+                            <h2 className="text-2xl font-bold text-slate-900 mb-1">Hotel & Resort Accommodations</h2>
+                            <p className="text-slate-500 text-sm mb-5">Explore and reserve verified top-rated properties.</p>
+                            <div className="flex gap-4">
+                              <input type="text" placeholder="Filter by City (e.g. New York, Paris, Dubai, Tokyo, Mumbai)" value={hotelCity} onChange={(e) => setHotelCity(e.target.value)} className="flex-1 border p-2.5 rounded-lg text-sm" />
+                              <button onClick={() => fetchHotels(hotelCity)} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-2.5 rounded-lg text-sm shadow transition">
+                                Search
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            {hotels.map(h => (
+                                    <div key={h.id} className="bg-white rounded-2xl shadow border border-slate-200 overflow-hidden flex flex-col justify-between">
+                                      <div>
+                                        <img src={h.imageUrl} alt={h.name} className="w-full h-44 object-cover" />
+                                        <div className="p-4">
+                                          <div className="flex justify-between items-start">
+                                            <h3 className="font-bold text-slate-900">{h.name}</h3>
+                                            <span className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded font-bold">⭐ {h.rating}</span>
+                                          </div>
+                                          <p className="text-xs text-slate-500 mt-1">{h.address}</p>
+                                        </div>
+                                      </div>
+                                      <div className="p-4 bg-slate-50 border-t flex justify-between items-center">
+                                        <div><span className="text-xs text-slate-400 block">Per Night</span><span className="text-xl font-black text-slate-900">${h.pricePerNight}</span></div>
+                                        <button onClick={() => setSelectedHotel(h)} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg text-sm shadow transition">
+                                          Reserve
+                                        </button>
+                                      </div>
+                                    </div>
+                            ))}
+                          </div>
+                        </div>
+                )}
+
+                {activeTab === 'bookings' && (
+                        <div>
+                          <h2 className="text-2xl font-bold text-slate-900 mb-6">My Bookings</h2>
+                          {myBookings.length === 0 ? (
+                                  <div className="bg-white p-10 rounded-2xl text-center border">No bookings found. Reserve a flight or hotel above!</div>
+                          ) : (
+                                  <div className="space-y-4">
+                                    {myBookings.map(b => (
+                                            <div key={b.id} className="bg-white p-5 rounded-2xl shadow border flex justify-between items-center">
+                                              <div>
+                                                <span className="text-xs font-bold text-blue-600 uppercase">{b.bookingType}</span>
+                                                <h4 className="font-bold text-slate-800 text-base mt-0.5">{b.details}</h4>
+                                                <div className="text-xs text-slate-500 mt-1 space-x-3">
+                                                  <span>Date: {b.travelDate}</span>
+                                                  <span>Count: {b.quantity}</span>
+                                                  <span className="font-bold text-emerald-600">Status: {b.status}</span>
+                                                </div>
+                                              </div>
+                                              <div className="text-right">
+                                                <div className="text-xl font-black mb-2">${b.totalPrice}</div>
+                                                {b.status === 'CONFIRMED' && (
+                                                        <button onClick={() => cancelBooking(b.id)} className="bg-red-50 text-red-600 border border-red-200 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-100">
+                                                          Cancel Booking
+                                                        </button>
+                                                )}
+                                              </div>
+                                            </div>
+                                    ))}
+                                  </div>
+                          )}
+                        </div>
+                )}
+
+                {activeTab === 'admin' && user?.role === 'ROLE_ADMIN' && (
+                        <div className="space-y-6">
+                          <h2 className="text-2xl font-bold text-slate-900">Admin Control Panel</h2>
+                          {adminStats && (
+                                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                    <div className="bg-white p-4 rounded-xl shadow border"><div className="text-xs text-slate-400">Total Revenue</div><div className="text-2xl font-black text-emerald-600">${adminStats.totalRevenue.toLocaleString()}</div></div>
+                                    <div className="bg-white p-4 rounded-xl shadow border"><div className="text-xs text-slate-400">Total Bookings</div><div className="text-2xl font-black text-blue-600">{adminStats.totalBookings}</div></div>
+                                    <div className="bg-white p-4 rounded-xl shadow border"><div className="text-xs text-slate-400">Flights</div><div className="text-2xl font-black text-indigo-600">{adminStats.totalFlights}</div></div>
+                                    <div className="bg-white p-4 rounded-xl shadow border"><div className="text-xs text-slate-400">Hotels</div><div className="text-2xl font-black text-purple-600">{adminStats.totalHotels}</div></div>
+                                  </div>
+                          )}
+
+                          <div className="bg-white p-6 rounded-2xl shadow border">
+                            <h3 className="font-bold mb-4">➕ Add New Flight Route</h3>
+                            <form onSubmit={handleCreateFlight} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+                              <input type="text" placeholder="Flight No" required value={newFlightForm.flightNumber} onChange={e => setNewFlightForm({...newFlightForm, flightNumber: e.target.value})} className="border p-2 rounded" />
+                              <input type="text" placeholder="Airline" required value={newFlightForm.airline} onChange={e => setNewFlightForm({...newFlightForm, airline: e.target.value})} className="border p-2 rounded" />
+                              <input type="text" placeholder="Origin" required value={newFlightForm.origin} onChange={e => setNewFlightForm({...newFlightForm, origin: e.target.value})} className="border p-2 rounded" />
+                              <input type="text" placeholder="Destination" required value={newFlightForm.destination} onChange={e => setNewFlightForm({...newFlightForm, destination: e.target.value})} className="border p-2 rounded" />
+                              <input type="number" placeholder="Price" required value={newFlightForm.price} onChange={e => setNewFlightForm({...newFlightForm, price: parseFloat(e.target.value)})} className="border p-2 rounded" />
+                              <input type="number" placeholder="Seats" required value={newFlightForm.availableSeats} onChange={e => setNewFlightForm({...newFlightForm, availableSeats: parseInt(e.target.value)})} className="border p-2 rounded" />
+                              <button type="submit" className="md:col-span-2 bg-blue-600 text-white font-bold py-2 rounded">Save Flight</button>
+                            </form>
+                          </div>
+
+                          <div className="bg-white p-6 rounded-2xl shadow border">
+                            <h3 className="font-bold mb-4">🏨 Add New Hotel</h3>
+                            <form onSubmit={handleCreateHotel} className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+                              <input type="text" placeholder="Hotel Name" required value={newHotelForm.name} onChange={e => setNewHotelForm({...newHotelForm, name: e.target.value})} className="border p-2 rounded" />
+                              <input type="text" placeholder="City" required value={newHotelForm.city} onChange={e => setNewHotelForm({...newHotelForm, city: e.target.value})} className="border p-2 rounded" />
+                              <input type="text" placeholder="Address" required value={newHotelForm.address} onChange={e => setNewHotelForm({...newHotelForm, address: e.target.value})} className="border p-2 rounded" />
+                              <input type="number" placeholder="Price/Night" required value={newHotelForm.pricePerNight} onChange={e => setNewHotelForm({...newHotelForm, pricePerNight: parseFloat(e.target.value)})} className="border p-2 rounded" />
+                              <input type="number" placeholder="Total Rooms" required value={newHotelForm.availableRooms} onChange={e => setNewHotelForm({...newHotelForm, availableRooms: parseInt(e.target.value)})} className="border p-2 rounded" />
+                              <button type="submit" className="bg-indigo-600 text-white font-bold py-2 rounded">Register Hotel</button>
+                            </form>
+                          </div>
+                        </div>
+                )}
+              </main>
+
+              {selectedFlight && (
+                      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                        <div className="bg-white p-6 rounded-2xl max-w-sm w-full shadow-2xl">
+                          <h3 className="font-bold text-lg mb-2">Confirm Flight Booking</h3>
+                          <p className="text-xs text-slate-500 mb-4">{selectedFlight.airline} {selectedFlight.origin} → {selectedFlight.destination}</p>
+                          <div className="space-y-3 text-sm mb-4">
+                            <div><label className="block text-xs font-semibold mb-1">Travel Date</label><input type="date" value={flightTravelDate} onChange={e => setFlightTravelDate(e.target.value)} className="w-full border p-2 rounded" /></div>
+                            <div><label className="block text-xs font-semibold mb-1">Passengers</label><input type="number" min="1" max={selectedFlight.availableSeats} value={flightPassengers} onChange={e => setFlightPassengers(e.target.value)} className="w-full border p-2 rounded" /></div>
+                            <div className="flex justify-between font-bold pt-2 border-t"><span>Total:</span><span className="text-xl font-black text-blue-600">${selectedFlight.price * flightPassengers}</span></div>
+                          </div>
+                          <div className="flex space-x-2">
+                            <button onClick={bookFlight} className="flex-1 bg-blue-600 text-white font-bold py-2.5 rounded-lg">Confirm & Book</button>
+                            <button onClick={() => setSelectedFlight(null)} className="bg-slate-200 px-4 rounded-lg font-bold text-slate-700">Cancel</button>
+                          </div>
+                        </div>
+                      </div>
+              )}
+
+              {selectedHotel && (
+                      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                        <div className="bg-white p-6 rounded-2xl max-w-sm w-full shadow-2xl">
+                          <h3 className="font-bold text-lg mb-2">Reserve Hotel</h3>
+                          <p className="text-xs text-slate-500 mb-4">{selectedHotel.name} - {selectedHotel.city}</p>
+                          <div className="space-y-3 text-sm mb-4">
+                            <div><label className="block text-xs font-semibold mb-1">Check-in Date</label><input type="date" value={hotelCheckIn} onChange={e => setHotelCheckIn(e.target.value)} className="w-full border p-2 rounded" /></div>
+                            <div><label className="block text-xs font-semibold mb-1">Rooms</label><input type="number" min="1" max={selectedHotel.availableRooms} value={hotelRooms} onChange={e => setHotelRooms(e.target.value)} className="w-full border p-2 rounded" /></div>
+                            <div className="flex justify-between font-bold pt-2 border-t"><span>Total:</span><span className="text-xl font-black text-indigo-600">${selectedHotel.pricePerNight * hotelRooms}</span></div>
+                          </div>
+                          <div className="flex space-x-2">
+                            <button onClick={bookHotel} className="flex-1 bg-indigo-600 text-white font-bold py-2.5 rounded-lg">Confirm Reservation</button>
+                            <button onClick={() => setSelectedHotel(null)} className="bg-slate-200 px-4 rounded-lg font-bold text-slate-700">Cancel</button>
+                          </div>
+                        </div>
+                      </div>
+              )}
+
+              {authModal && (
+                      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                        <div className="bg-white p-6 rounded-2xl max-w-sm w-full shadow-2xl">
+                          <h3 className="font-bold text-lg mb-4">{authMode === 'login' ? 'Sign In' : 'Register'}</h3>
+                          <form onSubmit={handleAuth} className="space-y-3 text-sm">
+                            {authMode === 'register' && (
+                                    <input type="text" placeholder="Full Name" required value={authName} onChange={e => setAuthName(e.target.value)} className="w-full border p-2 rounded" />
+                            )}
+                            <input type="email" placeholder="Email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} className="w-full border p-2 rounded" />
+                            <input type="password" placeholder="Password" required value={authPassword} onChange={e => setAuthPassword(e.target.value)} className="w-full border p-2 rounded" />
+                            {authMode === 'register' && (
+                                    <input type="tel" placeholder="Phone" value={authPhone} onChange={e => setAuthPhone(e.target.value)} className="w-full border p-2 rounded" />
+                            )}
+                            <button type="submit" className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-lg">{authMode === 'login' ? 'Sign In' : 'Sign Up'}</button>
+                          </form>
+                          <div className="mt-3 text-center text-xs">
+                            <button onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')} className="text-blue-600 font-bold">
+                              {authMode === 'login' ? 'Need an account? Register' : 'Already have account? Sign In'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+              )}
+            </div>
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
