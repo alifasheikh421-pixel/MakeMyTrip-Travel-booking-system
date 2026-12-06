@@ -1,18 +1,14 @@
-# Stage 1: Build the application
-FROM eclipse-temurin:17-jdk-alpine AS build
+# Use a Maven image that includes Java 17 and Maven
+FROM maven:3.8.5-eclipse-temurin-17-alpine AS build
 WORKDIR /app
 
-# Copy Maven wrapper and pom.xml first (for caching)
-COPY .mvn/ .mvn
-COPY mvnw pom.xml ./
-RUN chmod +x mvnw
-
-# Download dependencies
-RUN ./mvnw dependency:go-offline
+# Copy pom.xml and download dependencies
+COPY pom.xml .
+RUN mvn dependency:go-offline
 
 # Copy source code and build the jar
 COPY src ./src
-RUN ./mvnw clean package -DskipTests
+RUN mvn clean package -DskipTests
 
 # Stage 2: Run the application
 FROM eclipse-temurin:17-jre-alpine
